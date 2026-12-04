@@ -14,12 +14,27 @@
     }
     tables.each(function () {
       let $table = $(this);
+
+      // Only initialize tables rendered by this plugin's shortcode.
+      if ($table.attr("data-barn2-table-origin") !== "document-library-lite") {
+        return;
+      }
+
       this.id = $table.attr("id");
-      
-      // Get the table-specific params using the table ID
-      const paramsVarName = 'document_library_params_' + this.id.replace(/[^a-zA-Z0-9]/g, '_');
-      const document_library_params = window[paramsVarName];
-      
+
+      // Get the table-specific params from the plugin-created map. Never read
+      // window globals by ID: HTML elements can create them.
+      const tablesMap =
+        typeof document_library_tables === "object" && document_library_tables
+          ? document_library_tables
+          : {};
+      const document_library_params = Object.prototype.hasOwnProperty.call(
+        tablesMap,
+        this.id
+      )
+        ? tablesMap[this.id]
+        : null;
+
       if (!document_library_params) {
         console.error('Document library params not found for table: ' + this.id);
         return;
@@ -167,7 +182,7 @@
      */
     $(document).on(
       "click",
-      ".document-library-table a.dlw-lightbox",
+      '.document-library-table[data-barn2-table-origin="document-library-lite"] a.dlw-lightbox',
       function (event) {
         event.preventDefault();
         event.stopPropagation();

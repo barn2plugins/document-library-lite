@@ -284,7 +284,7 @@ class Simple_Document_Library {
 			$table_class .= ' nowrap';
 		}
 		$table_attributes = sprintf(
-			'id="%1$s" class="%2$s" data-page-length="%3$u" data-paging="%4$s" data-click-filter="%5$s" data-scroll-offset="%6$s" cellspacing="0" width="100%%"',
+			'id="%1$s" class="%2$s" data-page-length="%3$u" data-paging="%4$s" data-click-filter="%5$s" data-scroll-offset="%6$s" data-barn2-table-origin="document-library-lite" cellspacing="0" width="100%%"',
 			esc_attr( $this->table_id ),
 			esc_attr( $table_class ),
 			esc_attr( $this->args['rows_per_page'] ),

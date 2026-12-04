@@ -158,13 +158,24 @@ class Document_Library_Shortcode implements Registerable, Standard_Service {
 	public function print_script_params() {
 		if ( ! empty( self::$script_params ) && wp_script_is( 'document-library', 'enqueued' ) ) {
 			// Output params for each table separately
+			$tables_map = [];
+
 			foreach ( self::$script_params as $table_id => $params ) {
+				$params = apply_filters( 'document_library_script_params', $params, $table_id );
+
 				wp_localize_script(
 					'document-library',
 					'document_library_params_' . sanitize_key( $table_id ),
-					apply_filters( 'document_library_script_params', $params, $table_id )
+					$params
 				);
+
+				$tables_map[ $table_id ] = $params;
 			}
+
+			// A single plugin-created map, keyed by table ID. The frontend script only
+			// initializes tables that have an entry here, because DOM elements can
+			// create arbitrary window globals.
+			wp_localize_script( 'document-library', 'document_library_tables', $tables_map );
 		}
 	}
 
