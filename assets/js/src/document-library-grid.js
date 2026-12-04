@@ -190,6 +190,11 @@
 						history: false,
 						hideAnimationDuration: 0,
 						showAnimationDuration: 0,
+						addCaptionHTMLFn: function (item, captionEl) {
+							// Render captions as plain text, never as HTML.
+							captionEl.children[0].textContent = item.title || "";
+							return !!item.title;
+						},
 					}
 				);
 				photoswipe.init();

@@ -16,7 +16,7 @@
       let $table = $(this);
 
       // Only initialize tables rendered by this plugin's shortcode.
-      if ($table.attr("data-barn2-table-origin") !== "document-library-lite") {
+      if ($table.attr("barn2-table-origin") !== "dll") {
         return;
       }
 
@@ -182,7 +182,7 @@
      */
     $(document).on(
       "click",
-      '.document-library-table[data-barn2-table-origin="document-library-lite"] a.dlw-lightbox',
+      '.document-library-table[barn2-table-origin="dll"] a.dlw-lightbox',
       function (event) {
         event.preventDefault();
         event.stopPropagation();
@@ -213,6 +213,11 @@
           history: false,
           hideAnimationDuration: 0,
           showAnimationDuration: 0,
+          addCaptionHTMLFn: function (item, captionEl) {
+            // Render captions as plain text, never as HTML.
+            captionEl.children[0].textContent = item.title || "";
+            return !!item.title;
+          },
         };
 
         // Initializes and opens PhotoSwipe

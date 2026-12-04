@@ -60,7 +60,12 @@ class Frontend_Scripts implements Registerable, Standard_Service {
 		$suffix = Util::get_script_suffix();
 
 		wp_register_script( 'jquery-datatables-dlw', plugins_url( "assets/js/datatables/datatables{$suffix}.js", $this->plugin->get_file() ), [ 'jquery' ], self::DATATABLES_VERSION, true );
-		wp_register_script( 'document-library', plugins_url( 'assets/js/document-library-main.js', $this->plugin->get_file() ), [ 'jquery', 'jquery-datatables-dlw' ], $this->plugin->get_version(), true );
+		// Use the build hash as the version so browsers re-fetch the script whenever it changes.
+		$dependencies_file = $this->plugin->get_dir_path() . 'assets/js/wp-dependencies.json';
+		$dependencies      = is_readable( $dependencies_file ) ? json_decode( file_get_contents( $dependencies_file ), true ) : [];
+		$main_script_ver   = $dependencies['document-library-main.js']['version'] ?? $this->plugin->get_version();
+
+		wp_register_script( 'document-library', plugins_url( 'assets/js/document-library-main.js', $this->plugin->get_file() ), [ 'jquery', 'jquery-datatables-dlw' ], $main_script_ver, true );
 		wp_register_script( 'document-library-grid', plugins_url( 'assets/js/document-library-grid.js', $this->plugin->get_file() ), [ 'jquery' ], $this->plugin->get_version(), true );
 		wp_register_script( 'photoswipe', plugins_url( 'assets/js/photoswipe/photoswipe.min.js', $this->plugin->get_file() ), [], self::PHOTOSWIPE_VERSION, true );
 		wp_register_script( 'photoswipe-ui-default', plugins_url( 'assets/js/photoswipe/photoswipe-ui-default.min.js', $this->plugin->get_file() ), [ 'photoswipe' ], self::PHOTOSWIPE_VERSION, true );
