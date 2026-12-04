@@ -151,8 +151,17 @@ final class EDD_Licensing implements License_API
             $result->success = \false;
             $result->response = self::get_api_error_message($response);
         } else {
-            $result->success = \true;
-            $result->response = \json_decode(\wp_remote_retrieve_body($response));
+            $body = \json_decode(\wp_remote_retrieve_body($response));
+            // A 200 response that isn't a JSON object (an empty body, a
+            // maintenance or firewall page...) is not an API result, so it's
+            // reported as an error rather than as a successful request.
+            if (\is_object($body)) {
+                $result->success = \true;
+                $result->response = $body;
+            } else {
+                $result->success = \false;
+                $result->response = __('The licensing server returned an unexpected response, please try again later.', 'barn2');
+            }
         }
         return $result;
     }

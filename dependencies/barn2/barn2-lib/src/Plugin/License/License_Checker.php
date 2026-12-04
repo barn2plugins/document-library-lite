@@ -37,6 +37,9 @@ class License_Checker extends Scheduled_Task implements Schedulable, Core_Servic
     {
         if ($this->license->is_active()) {
             $this->license->refresh();
+        } else {
+            // Recovers a license switched off by a site move, e.g. when a staging copy was pushed back to live.
+            $this->license->has_site_moved();
         }
     }
     protected function get_cron_hook()

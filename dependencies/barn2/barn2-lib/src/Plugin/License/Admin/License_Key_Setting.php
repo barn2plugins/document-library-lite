@@ -273,6 +273,11 @@ class License_Key_Setting implements Registerable, License_Setting, Core_Service
         if (!$this->verify_license_nonce()) {
             return;
         }
+        // A masked display value, including one from a form opened before the license changed,
+        // is never a new key. Activating it would replace an expired status with invalid.
+        if (0 === \strpos(\trim((string) $license_setting['license']), '•')) {
+            return;
+        }
         $this->save_license_key($license_setting['license']);
     }
     /**

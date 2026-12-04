@@ -3,7 +3,7 @@
         'name' => 'barn2/document-library-lite',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '1a173d915327c0c8140ac5971968a1647102c612',
+        'reference' => '77acc81a5d0db097d50f1819acc50cea49b986cf',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         'barn2/document-library-lite' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '1a173d915327c0c8140ac5971968a1647102c612',
+            'reference' => '77acc81a5d0db097d50f1819acc50cea49b986cf',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

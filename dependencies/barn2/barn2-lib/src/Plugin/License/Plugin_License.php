@@ -140,15 +140,8 @@ class Plugin_License implements Registerable, License, Core_Service
             $response = $api_result->response;
             // $response->license will be 'valid' or 'invalid'.
             if ('valid' === $response->license) {
-                $license_data['status'] = 'active';
+                $license_data = \array_merge($license_data, $this->get_active_license_data($response));
                 $result = \true;
-                if (isset($response->bonus_downloads)) {
-                    $license_data['bonus_downloads'] = $response->bonus_downloads;
-                }
-                // Store allowed domains if provided by API (for multidomain support)
-                if (isset($response->allowed_domains) && \is_array($response->allowed_domains)) {
-                    $license_data['allowed_domains'] = $response->allowed_domains;
-                }
                 \do_action("barn2_license_activated_{$this->item_id}", $license_key, $url_to_activate);
             } else {
                 // Invalid license.
@@ -251,25 +244,23 @@ class Plugin_License implements Registerable, License, Core_Service
         if ($this->is_license_overridden()) {
             return;
         }
+        $stored_data = $this->get_license_data();
+        if (!empty($stored_data['pending_release_url']) && $this->start_url_check()) {
+            $this->release_url($stored_data['pending_release_url']);
+        }
         $result = \false;
         $url_to_refresh = $this->get_home_url();
         $license_data = ['license' => $license_key];
         // We use the home url when checking the license, as the license result should reflect the current site, not any previous site.
         $api_result = $this->license_api->check_license($license_key, $this->item_id, $url_to_refresh, $this->license_group);
-        if ($api_result->success) {
+        // Only a response that states the license status can change it.
+        if ($api_result->success && isset($api_result->response->license)) {
             $result = \true;
             // Successful response returned.
             $response = $api_result->response;
             if ('valid' === $response->license) {
                 // Valid (and active) license.
-                $license_data['status'] = 'active';
-                if (isset($response->bonus_downloads)) {
-                    $license_data['bonus_downloads'] = $response->bonus_downloads;
-                }
-                // Store allowed domains if provided by API
-                if (isset($response->allowed_domains) && \is_array($response->allowed_domains)) {
-                    $license_data['allowed_domains'] = $response->allowed_domains;
-                }
+                $license_data = \array_merge($license_data, $this->get_active_license_data($response));
             } else {
                 // Invalid license - $response->license will contain the reason for the invalid license - e.g. expired, inactive, site_inactive, etc.
                 $license_data['error_code'] = $response->license;
@@ -279,9 +270,17 @@ class Plugin_License implements Registerable, License, Core_Service
             $license_data['license_info'] = $this->format_license_info($response);
             \do_action("barn2_license_refreshed_{$this->item_id}", $license_key, $url_to_refresh);
         } else {
-            // API error - store the error but don't change license status (e.g. temporary communication error).
+            // API error, or a response without a license status - store the error but don't change license status
+            // (e.g. temporary communication error, or a maintenance page returned by the licensing server).
             $license_data['error_code'] = 'error';
-            $license_data['error_message'] = $api_result->response;
+            $license_data['error_message'] = $api_result->success ? __('The licensing server returned an unexpected response, please try again later.', 'barn2') : $api_result->response;
+        }
+        $stored_data = $this->get_license_data();
+        if (($stored_data['pending_release_url'] ?? '') === $url_to_refresh) {
+            $license_data['status'] = 'inactive';
+            $license_data['error_code'] = 'site_inactive';
+        } elseif ('active' === ($license_data['status'] ?? '')) {
+            $license_data['url'] = $url_to_refresh;
         }
         $this->update_license_data($license_data);
         /**
@@ -416,14 +415,14 @@ class Plugin_License implements Registerable, License, Core_Service
             return \false;
         }
         // Exclude overridden licenses - we don't want to automatically deactivate these or show admin notice to user.
-        if ($this->is_license_overridden()) {
+        if (!$this->get_license_key() || $this->is_license_overridden()) {
             return \false;
         }
         $current_url = $this->get_home_url();
         $has_moved = $active_url !== $current_url;
+        $license_data = $this->get_license_data();
         // If domain appears to have changed, check if current domain is in allowed domains list
         if ($has_moved) {
-            $license_data = $this->get_license_data();
             // Check if API provided a list of allowed domains (for multidomain setups)
             if (!empty($license_data['allowed_domains']) && \is_array($license_data['allowed_domains'])) {
                 // Clean current URL for comparison
@@ -439,7 +438,16 @@ class Plugin_License implements Registerable, License, Core_Service
                 }
             }
         }
-        if ($has_moved && $this->is_active()) {
+        // Before switching the license off, or while it's off because of a site move, try to activate the current URL.
+        // This covers staging sites, which the licensing server activates without using up a site, and staging copies pushed back to live.
+        $recover_current_url = $has_moved && $this->is_active() || $this->is_site_inactive();
+        if ($recover_current_url || !empty($license_data['pending_release_url'])) {
+            if ($this->maybe_activate_current_url($recover_current_url)) {
+                return \false;
+            }
+        }
+        $license_data = $this->get_license_data();
+        if ($this->is_active() && ($has_moved || ($license_data['pending_release_url'] ?? '') === $current_url)) {
             $this->set_site_inactive();
         }
         return $has_moved;
@@ -573,6 +581,148 @@ class Plugin_License implements Registerable, License, Core_Service
     private function set_site_inactive()
     {
         $this->update_license_data(['status' => 'inactive', 'error_code' => 'site_inactive']);
+    }
+    /**
+     * Whether the license was switched off because the site moved to a new URL.
+     *
+     * @return bool
+     */
+    private function is_site_inactive()
+    {
+        return $this->is_inactive() && 'site_inactive' === $this->get_error_code();
+    }
+    /**
+     * Activates the license for the current URL after a site move, if this doesn't use up a site on the license.
+     *
+     * Uses the URL's existing activation if there is one (e.g. a staging copy pushed back to live). If the licensing
+     * server confirms the URL isn't active, it activates the URL and keeps the activation only if the server reports
+     * it as a local or staging site. Runs at most once a day for each URL, as it's called on admin page loads.
+     *
+     * @param bool $recover_current_url Whether site-move recovery may activate the current URL, independently of pending cleanup.
+     * @return bool true if the license is now active for the current URL.
+     */
+    private function maybe_activate_current_url($recover_current_url)
+    {
+        $license_key = $this->get_license_key();
+        $current_url = $this->get_home_url();
+        $license_data = $this->get_license_data();
+        if (!$this->start_url_check()) {
+            return \false;
+        }
+        // Other-URL cleanup must not block an existing current activation or grant permission to reactivate it.
+        $released = empty($license_data['pending_release_url']) || $this->release_url($license_data['pending_release_url']);
+        if (!$recover_current_url || !$released && $license_data['pending_release_url'] === $current_url) {
+            return \false;
+        }
+        $api_result = $this->license_api->check_license($license_key, $this->item_id, $current_url, $this->license_group);
+        if (!$this->is_valid_api_result($api_result)) {
+            // Only activate when the server confirms the URL isn't active. After a failed check, the URL may already be
+            // active (e.g. on production), and releasing a non-local activation below would remove it.
+            if (!$released || !$this->is_inactive_api_result($api_result)) {
+                return \false;
+            }
+            // Don't activate and release the same URL every day once we know it uses up a site.
+            if (isset($license_data['non_local_url']) && $current_url === $license_data['non_local_url']) {
+                return \false;
+            }
+            // The server may save this activation even if its response never reaches us.
+            $this->set_license_data(\array_merge($this->get_license_data(), ['pending_release_url' => $current_url]));
+            $api_result = $this->license_api->activate_license($license_key, $this->item_id, $current_url, $this->license_group);
+            if (!$this->is_valid_api_result($api_result)) {
+                return \false;
+            }
+            // Leave activations that use up a site, such as a new live domain, to the user.
+            if (empty($api_result->response->is_local)) {
+                $this->set_license_data(\array_merge($this->get_license_data(), ['non_local_url' => $current_url]));
+                $this->release_url($current_url);
+                return \false;
+            }
+        }
+        $license_data = $this->get_active_license_data($api_result->response);
+        $license_data['url'] = $current_url;
+        $license_data['license_info'] = $this->format_license_info($api_result->response);
+        $license_data['non_local_url'] = '';
+        $license_data['pending_release_url'] = $released ? '' : $this->get_license_data()['pending_release_url'];
+        $this->update_license_data($license_data);
+        \do_action("barn2_license_activated_{$this->item_id}", $license_key, $current_url);
+        return \true;
+    }
+    /**
+     * Deactivates a URL that was activated automatically. If the request fails, the URL is stored so the release is retried.
+     *
+     * @param string $url The URL to release.
+     * @return bool true if removal or the absence of a paid activation was confirmed.
+     */
+    private function release_url($url)
+    {
+        $api_result = $this->license_api->deactivate_license($this->get_license_key(), $this->item_id, $url);
+        $released = $api_result->success && \true === ($api_result->response->success ?? \false) && 'deactivated' === ($api_result->response->license ?? '');
+        // A lost response can follow a successful removal. Check before forgetting the obligation.
+        if (!$released) {
+            $api_result = $this->license_api->check_license($this->get_license_key(), $this->item_id, $url, $this->license_group);
+            $released = $this->is_inactive_api_result($api_result);
+        }
+        // set_license_data() keeps the error code, so the license stays marked as switched off by a site move.
+        $this->set_license_data(\array_merge($this->get_license_data(), ['pending_release_url' => $released ? '' : $url]));
+        return $released;
+    }
+    /**
+     * Starts one daily automatic recovery or cleanup attempt for the current URL.
+     *
+     * @return bool
+     */
+    private function start_url_check()
+    {
+        $current_url = $this->get_home_url();
+        $transient = 'barn2_license_url_checked_' . $this->item_id;
+        if (\get_transient($transient) === $current_url) {
+            return \false;
+        }
+        \set_transient($transient, $current_url, \DAY_IN_SECONDS);
+        return \true;
+    }
+    /**
+     * Whether a check proves the URL has no active paid activation.
+     * An inactive license alone can still have activation rows on the server.
+     *
+     * @param \stdClass $api_result The result from the license API.
+     * @return bool
+     */
+    private function is_inactive_api_result($api_result)
+    {
+        if (!$api_result->success || !isset($api_result->response->license)) {
+            return \false;
+        }
+        $response = $api_result->response;
+        return 'site_inactive' === $response->license || 'inactive' === $response->license && isset($response->site_count) && \is_numeric($response->site_count) && 0.0 === (float) $response->site_count;
+    }
+    /**
+     * Whether an API result states that the license is valid for the URL it was sent for.
+     *
+     * @param \stdClass $api_result The result from the license API.
+     * @return bool
+     */
+    private function is_valid_api_result($api_result)
+    {
+        return $api_result->success && isset($api_result->response->license) && 'valid' === $api_result->response->license;
+    }
+    /**
+     * Gets the license data to store from an API response for a valid license.
+     *
+     * @param \stdClass $response The API response.
+     * @return array
+     */
+    private function get_active_license_data($response)
+    {
+        $license_data = ['status' => 'active'];
+        if (isset($response->bonus_downloads)) {
+            $license_data['bonus_downloads'] = $response->bonus_downloads;
+        }
+        // Store allowed domains if provided by API (for multidomain support)
+        if (isset($response->allowed_domains) && \is_array($response->allowed_domains)) {
+            $license_data['allowed_domains'] = $response->allowed_domains;
+        }
+        return $license_data;
     }
     private function format_license_info($api_response)
     {

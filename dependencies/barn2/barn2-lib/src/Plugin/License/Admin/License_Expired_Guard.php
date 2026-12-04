@@ -249,6 +249,6 @@ class License_Expired_Guard implements Registerable, Core_Service
      */
     private function path_matches($path, $prefix)
     {
-        return $path === $prefix || 0 === \strpos($path, $prefix . '/');
+        return 0 === \strcasecmp($path, $prefix) || 0 === \stripos($path, $prefix . '/');
     }
 }

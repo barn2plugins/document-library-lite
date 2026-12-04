@@ -21,6 +21,7 @@ class License_Notices implements Registerable, Core_Service
     const EXPIRED = 'expired';
     const DISABLED = 'disabled';
     const SITE_MOVED = 'site_moved';
+    const INACTIVE = 'inactive';
     /**
      * @var Licensed_Plugin The plugin to handle notices for.
      */
@@ -55,6 +56,9 @@ class License_Notices implements Registerable, Core_Service
         } elseif ($license->has_site_moved()) {
             // Add 'site moved to new URL' notice.
             $this->maybe_add_notice(self::SITE_MOVED, [$this, 'site_moved_notice']);
+        } elseif ($license->is_inactive()) {
+            // Add inactive license notice.
+            $this->maybe_add_notice(self::INACTIVE, [$this, 'inactive_license_notice']);
         }
     }
     private function maybe_add_notice($notice_type, $notice_callback)
@@ -70,12 +74,17 @@ class License_Notices implements Registerable, Core_Service
             return;
         }
         $plugin_name = '<strong>' . $this->plugin->get_name() . '</strong>';
+        $can_dismiss_notice = $this->current_user_can_manage_license();
         ?>
-		<div class="notice notice-warning is-dismissible barn2-notice" data-id="<?php 
+		<div class="notice notice-warning barn2-notice<?php 
+        echo $can_dismiss_notice ? ' is-dismissible' : '';
+        ?>" data-id="<?php 
         echo \esc_attr($this->plugin->get_id());
         ?>" data-type="<?php 
         echo \esc_attr(self::FIRST_ACTIVATION);
-        ?>">
+        ?>"<?php 
+        echo $can_dismiss_notice ? ' data-nonce="' . \esc_attr(\wp_create_nonce($this->get_notice_nonce_action(self::FIRST_ACTIVATION))) . '"' : '';
+        ?>>
 			<p>
 				<?php 
         // phpcs:disable WordPress.Security.EscapeOutput
@@ -97,12 +106,17 @@ class License_Notices implements Registerable, Core_Service
         $plugin_name = '<strong>' . $this->plugin->get_name() . '</strong>';
         $license = $this->plugin->get_license();
         $renewal_notice = $license->get_renewal_notice();
+        $can_dismiss_notice = $this->current_user_can_manage_license();
         ?>
-		<div class="notice notice-warning is-dismissible barn2-notice" data-id="<?php 
+		<div class="notice notice-warning barn2-notice<?php 
+        echo $can_dismiss_notice ? ' is-dismissible' : '';
+        ?>" data-id="<?php 
         echo \esc_attr($this->plugin->get_id());
         ?>" data-type="<?php 
         echo \esc_attr(self::EXPIRED);
-        ?>">
+        ?>"<?php 
+        echo $can_dismiss_notice ? ' data-nonce="' . \esc_attr(\wp_create_nonce($this->get_notice_nonce_action(self::EXPIRED))) . '"' : '';
+        ?>>
 			<p>
 				<?php 
         if ($renewal_notice) {
@@ -126,12 +140,17 @@ class License_Notices implements Registerable, Core_Service
     public function disabled_license_notice()
     {
         $plugin_name = '<strong>' . \esc_html($this->plugin->get_name()) . '</strong>';
+        $can_dismiss_notice = $this->current_user_can_manage_license();
         ?>
-		<div class="notice notice-error is-dismissible barn2-notice" data-id="<?php 
+		<div class="notice notice-error barn2-notice<?php 
+        echo $can_dismiss_notice ? ' is-dismissible' : '';
+        ?>" data-id="<?php 
         echo \esc_attr($this->plugin->get_id());
         ?>" data-type="<?php 
         echo \esc_attr(self::DISABLED);
-        ?>">
+        ?>"<?php 
+        echo $can_dismiss_notice ? ' data-nonce="' . \esc_attr(\wp_create_nonce($this->get_notice_nonce_action(self::DISABLED))) . '"' : '';
+        ?>>
 			<p>
 				<?php 
         // phpcs:disable WordPress.Security.EscapeOutput
@@ -154,12 +173,17 @@ class License_Notices implements Registerable, Core_Service
             return;
         }
         $plugin_name = '<strong>' . $this->plugin->get_name() . '</strong>';
+        $can_dismiss_notice = $this->current_user_can_manage_license();
         ?>
-		<div class="notice notice-error is-dismissible barn2-notice" data-id="<?php 
+		<div class="notice notice-error barn2-notice<?php 
+        echo $can_dismiss_notice ? ' is-dismissible' : '';
+        ?>" data-id="<?php 
         echo \esc_attr($this->plugin->get_id());
         ?>" data-type="<?php 
         echo \esc_attr(self::SITE_MOVED);
-        ?>">
+        ?>"<?php 
+        echo $can_dismiss_notice ? ' data-nonce="' . \esc_attr(\wp_create_nonce($this->get_notice_nonce_action(self::SITE_MOVED))) . '"' : '';
+        ?>>
 			<p>
 				<?php 
         // phpcs:disable WordPress.Security.EscapeOutput
@@ -176,38 +200,129 @@ class License_Notices implements Registerable, Core_Service
 		</div>
 		<?php 
     }
+    public function inactive_license_notice()
+    {
+        if (!$this->plugin->get_license_page_url()) {
+            return;
+        }
+        $plugin_name = '<strong>' . $this->plugin->get_name() . '</strong>';
+        $can_dismiss_notice = $this->current_user_can_manage_license();
+        ?>
+		<div class="notice notice-error barn2-notice<?php 
+        echo $can_dismiss_notice ? ' is-dismissible' : '';
+        ?>" data-id="<?php 
+        echo \esc_attr($this->plugin->get_id());
+        ?>" data-type="<?php 
+        echo \esc_attr(self::INACTIVE);
+        ?>"<?php 
+        echo $can_dismiss_notice ? ' data-nonce="' . \esc_attr(\wp_create_nonce($this->get_notice_nonce_action(self::INACTIVE))) . '"' : '';
+        ?>>
+			<p>
+				<?php 
+        // phpcs:disable WordPress.Security.EscapeOutput
+        \printf(
+            /* translators: 1: the plugin name, 2: settings link start, 3: settings link end. */
+            __('Your license key for %1$s is not active. Please %2$sactivate your license key%3$s.', 'barn2'),
+            $plugin_name,
+            Util::format_link_open($this->plugin->get_license_page_url()),
+            '</a>'
+        );
+        // phpcs:enable WordPress.Security.EscapeOutput
+        ?>
+			</p>
+		</div>
+		<?php 
+    }
     public function cleanup_transients()
     {
         // Clear notice dismissal transients when license is activated.
         \delete_transient($this->get_notice_dismissed_transient_name(self::EXPIRED));
         \delete_transient($this->get_notice_dismissed_transient_name(self::DISABLED));
         \delete_transient($this->get_notice_dismissed_transient_name(self::SITE_MOVED));
+        \delete_transient($this->get_notice_dismissed_transient_name(self::INACTIVE));
     }
     public function register_scripts()
     {
+        if (!\wp_script_is('barn2-license-notices', 'registered')) {
+            \wp_register_script('barn2-license-notices', \plugins_url('dependencies/barn2/barn2-lib/build/js/admin/barn2-notices.js', $this->plugin->get_file()), ['jquery'], $this->plugin->get_version(), \true);
+        }
+        // Ordinary Barn2 notices still enqueue this shared handle.
         if (!\wp_script_is('barn2-notices', 'registered')) {
-            \wp_register_script('barn2-notices', \plugins_url('dependencies/barn2/barn2-lib/build/js/admin/barn2-notices.js', $this->plugin->get_file()), ['jquery'], $this->plugin->get_version(), \true);
+            \wp_register_script('barn2-notices', \false, ['barn2-license-notices'], $this->plugin->get_version(), \true);
         }
     }
     public function load_scripts()
     {
-        \wp_enqueue_script('barn2-notices');
+        \wp_enqueue_script('barn2-license-notices');
     }
     public function ajax_dismiss_notice()
     {
         $item_id = \filter_input(\INPUT_POST, 'id', \FILTER_VALIDATE_INT);
         $notice_type = \filter_input(\INPUT_POST, 'type', \FILTER_SANITIZE_SPECIAL_CHARS);
         // Check data is valid.
-        if (!$item_id || !\in_array($notice_type, [self::FIRST_ACTIVATION, self::EXPIRED, self::DISABLED, self::SITE_MOVED], \true)) {
+        if (!$item_id || !\in_array($notice_type, [self::FIRST_ACTIVATION, self::EXPIRED, self::DISABLED, self::SITE_MOVED, self::INACTIVE], \true)) {
             return;
         }
-        if ($item_id === $this->plugin->get_id()) {
-            $this->dismiss_notice($notice_type);
+        // Another plugin may also be handling this shared AJAX action.
+        if ($item_id !== $this->plugin->get_id()) {
+            return;
         }
+        if (!$this->current_user_can_manage_license()) {
+            $this->send_dismissal_error();
+            return;
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- this is the nonce verification.
+        $nonce = isset($_POST['nonce']) && \is_string($_POST['nonce']) ? \sanitize_text_field(\wp_unslash($_POST['nonce'])) : '';
+        if (!\wp_verify_nonce($nonce, $this->get_notice_nonce_action($notice_type))) {
+            $this->send_dismissal_error();
+            return;
+        }
+        if (!$this->dismiss_notice($notice_type)) {
+            $this->send_dismissal_error();
+            return;
+        }
+        \wp_send_json_success(['dismissed' => \true]);
+    }
+    /**
+     * Whether the current user can manage the plugin's license settings.
+     *
+     * @return bool
+     */
+    private function current_user_can_manage_license()
+    {
+        if ($this->plugin->is_woocommerce()) {
+            return \current_user_can('manage_woocommerce');
+        }
+        if ($this->plugin->is_edd()) {
+            return \current_user_can('manage_shop_settings');
+        }
+        return \current_user_can('manage_options');
+    }
+    /**
+     * Get the per-plugin, per-notice nonce action.
+     *
+     * @param string $notice_type The license notice type.
+     * @return string
+     */
+    private function get_notice_nonce_action($notice_type)
+    {
+        return 'barn2_dismiss_license_notice_' . $this->plugin->get_id() . '_' . $notice_type;
+    }
+    /**
+     * Send an actionable response for a failed dismissal request.
+     *
+     * @return void
+     */
+    private function send_dismissal_error()
+    {
+        \wp_send_json_error(['message' => __('The notice could not be dismissed. Please refresh the page and try again.', 'barn2')], 403);
     }
     private function dismiss_notice($notice_type)
     {
-        \set_transient($this->get_notice_dismissed_transient_name($notice_type), \true);
+        // A plugin with an inactive license may be switched off, so these notices come back after a week.
+        $expiration = \in_array($notice_type, [self::SITE_MOVED, self::INACTIVE], \true) ? \WEEK_IN_SECONDS : 0;
+        \set_transient($this->get_notice_dismissed_transient_name($notice_type), \true, $expiration);
+        return $this->is_notice_dismissed($notice_type);
     }
     private function is_notice_dismissed($notice_type)
     {
