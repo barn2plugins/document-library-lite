@@ -1,6 +1,6 @@
 {
     "name": "document-library-lite",
-    "version": "1.3.2",
+    "version": "1.3.3",
     "description": "Document Library Lite.",
     "main": "gulpfile.js",
     "directories": {

@@ -3,9 +3,9 @@ Contributors: barn2media
 Donate link: https://barn2.com
 Tags: document library, file manager, download manager, document management, media library
 Requires at least: 6.1
-Tested up to: 7.1.4
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.3.3
 License: GPL-3.0
 License URI: https://www.gnu.org/licenses/gpl.html
 
@@ -219,10 +219,10 @@ Please report any security bugs through the [Patchstack Vulnerability Disclosure
 
 == Changelog ==
 
-= 1.3.2 =
-Release date 28 October 2026
+= 1.3.3 =
+Release date 8 December 2026
 
-* Dev: Tested up to WordPress 7.1.4
-* Fix: Corrected the list of the excluded files from the release
+* Security: Fixed a stored XSS vulnerability where a Contributor could forge a document library table in a post. Only tables rendered by the plugin's shortcode are now initialized, and table settings are read from a plugin-created map instead of window globals.
+* Dev: Tested up to the latest version of WordPress and updated the libraries.
 
 See changelog.txt for more details.
